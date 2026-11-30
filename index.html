@@ -534,7 +534,8 @@ async function supaCargar(){
 }
 const INV_KEY="libroDrops.codigoInv";
 function codigoPendiente(){const h=/[#&]inv=([A-Za-z0-9]+)/.exec(location.hash);if(h){try{localStorage.setItem(INV_KEY,h[1].toUpperCase())}catch(x){}}try{return localStorage.getItem(INV_KEY)||""}catch(x){return h?h[1].toUpperCase():""}}
-function vLogin(msg,modo){const cod=codigoPendiente();modo=modo||(cod?"alta":"ingreso");
+function vLogin(msg,modo){const cod=codigoPendiente();
+  if(!msg&&/error_code=otp_expired|error=access_denied/.test(location.hash)){msg="El link de confirmación venció o ya se usó. Si ya confirmaste tu mail, ingresá con \"Ya tengo cuenta\".";modo="ingreso";try{history.replaceState(null,"",location.pathname)}catch(x){}}modo=modo||(cod?"alta":"ingreso");
   return `<main class="wrap"><div class="stack" style="padding-top:24px"><div class="hero">${LOGO}<div><h1>Libro DROPS</h1><p class="muted">${modo==="alta"?"Creá tu cuenta con el código que te pasó tu empresa.":"Ingresá con tu email y contraseña."}</p></div></div>
   ${msg?`<div class="estado warn"><p>${esc(msg)}</p></div>`:""}
   <div class="filters" role="group"><button aria-pressed="${modo==="ingreso"}" data-act="modoLogin" data-v="ingreso">Ya tengo cuenta</button><button aria-pressed="${modo==="alta"}" data-act="modoLogin" data-v="alta">Soy nuevo, tengo un código</button></div>
@@ -1801,7 +1802,7 @@ document.addEventListener("click",async e=>{
       if(!email||pw.length<6||!cod){toast("Completá email, una contraseña de al menos 6 caracteres y el código.");return}
       try{localStorage.setItem(INV_KEY,cod)}catch(x){}
       t.disabled=true;t.textContent="Creando cuenta…";
-      const {data,error}=await sb.auth.signUp({email,password:pw});
+      const {data,error}=await sb.auth.signUp({email,password:pw,options:{emailRedirectTo:location.href.split("#")[0]}});
       if(error){t.disabled=false;t.textContent="Crear cuenta y entrar";toast(/registered|already/i.test(error.message)?"Ese email ya tiene cuenta: usá \"Ya tengo cuenta\".":/signups? not allowed|disabled/i.test(error.message)?"El registro está desactivado. Pedile al administrador que lo active.":"No se pudo crear la cuenta: "+error.message);return}
       if(!data.session){$("#app").innerHTML=vLogin("Te mandamos un mail para confirmar la cuenta. Confirmala y después ingresá con \"Ya tengo cuenta\": el código queda guardado.","ingreso");return}
       const r=await sb.rpc("unirse",{p_codigo:cod});

@@ -1,6 +1,6 @@
 // Service worker: la app abre sin conexión.
 // Al publicar cambios, subí el número de versión para forzar la actualización.
-const CACHE = "libro-drops-v20";
+const CACHE = "libro-drops-v21";
 const ASSETS = [
   "./",
   "./index.html",
