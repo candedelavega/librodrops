@@ -505,7 +505,9 @@ async function supaCargar(){
   try{
     const {data:m,error:e1}=await sb.from("miembros").select("empresa_id,rol,empresas(nombre)").limit(1).maybeSingle();
     if(e1)throw e1;
-    if(!m){S.mode="login";$("#app").innerHTML=vLogin("Tu usuario no tiene una empresa asignada. Pedile al administrador que te agregue.");return}
+    if(!m){const pend=codigoPendiente();
+      if(pend){const {error}=await sb.rpc("unirse",{p_codigo:pend});if(!error){try{localStorage.removeItem(INV_KEY)}catch(x){}return supaCargar()}}
+      S.mode="login";$("#app").innerHTML=vSinEmpresa(pend);return}
     S.empresa=m.empresa_id;S.empresaNombre=(m.empresas&&m.empresas.nombre)||"";S.rol=m.rol;
     const {data,error:e2}=await sb.from("datos").select("col,id,data").eq("empresa_id",S.empresa);
     if(e2)throw e2;
@@ -530,11 +532,35 @@ async function supaCargar(){
   }
   boot();
 }
-function vLogin(msg){return `<main class="wrap"><div class="stack" style="padding-top:24px"><div class="hero">${LOGO}<div><h1>Libro DROPS</h1><p class="muted">Ingresá con el usuario que te dio tu empresa.</p></div></div>
+const INV_KEY="libroDrops.codigoInv";
+function codigoPendiente(){const h=/[#&]inv=([A-Za-z0-9]+)/.exec(location.hash);if(h){try{localStorage.setItem(INV_KEY,h[1].toUpperCase())}catch(x){}}try{return localStorage.getItem(INV_KEY)||""}catch(x){return h?h[1].toUpperCase():""}}
+function vLogin(msg,modo){const cod=codigoPendiente();modo=modo||(cod?"alta":"ingreso");
+  return `<main class="wrap"><div class="stack" style="padding-top:24px"><div class="hero">${LOGO}<div><h1>Libro DROPS</h1><p class="muted">${modo==="alta"?"Creá tu cuenta con el código que te pasó tu empresa.":"Ingresá con tu email y contraseña."}</p></div></div>
   ${msg?`<div class="estado warn"><p>${esc(msg)}</p></div>`:""}
+  <div class="filters" role="group"><button aria-pressed="${modo==="ingreso"}" data-act="modoLogin" data-v="ingreso">Ya tengo cuenta</button><button aria-pressed="${modo==="alta"}" data-act="modoLogin" data-v="alta">Soy nuevo, tengo un código</button></div>
   <div class="panel"><label class="f" for="lgE">Email</label><input class="t" id="lgE" type="email" autocomplete="username" inputmode="email">
-  <label class="f" for="lgP">Contraseña</label><input class="t" id="lgP" type="password" autocomplete="current-password">
-  <button class="btn primary block" style="margin-top:14px" data-act="login">Ingresar</button></div></div></main>`}
+  <label class="f" for="lgP">Contraseña${modo==="alta"?" (mínimo 6 caracteres)":""}</label><input class="t" id="lgP" type="password" autocomplete="${modo==="alta"?"new-password":"current-password"}">
+  ${modo==="alta"?`<label class="f" for="lgC">Código de invitación</label><input class="t" id="lgC" value="${esc(cod)}" autocapitalize="characters" autocomplete="off" placeholder="Ej.: K7P2QX">`:""}
+  <button class="btn primary block" style="margin-top:14px" data-act="${modo==="alta"?"alta":"login"}">${modo==="alta"?"Crear cuenta y entrar":"Ingresar"}</button></div></div></main>`}
+function vSinEmpresa(cod){return `<main class="wrap"><div class="stack" style="padding-top:24px"><div class="hero">${LOGO}<div><h1>Unite a tu empresa</h1><p class="muted">Tu cuenta todavía no está en ninguna empresa. Ingresá el código que te pasaron.</p></div></div>
+  <div class="panel"><label class="f" for="lgC">Código de invitación</label><input class="t" id="lgC" value="${esc(cod||"")}" autocapitalize="characters" autocomplete="off" placeholder="Ej.: K7P2QX">
+  <button class="btn primary block" style="margin-top:14px" data-act="unirse">Unirme</button></div>
+  <button class="link small" data-act="logout">Cerrar sesión</button></div></main>`}
+function nuevoCodigo(){const a="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";let c="";const r=crypto.getRandomValues(new Uint8Array(6));r.forEach(x=>c+=a[x%a.length]);return c}
+function linkInvitacion(c){return (EMP.url||location.href.split("#")[0])+"#inv="+c}
+function vPersonas(){const P=UI.personas||{};
+  return `<h2>Invitar personas</h2><p class="small muted">Generá un código y mandalo por WhatsApp. Cada persona abre el link, crea su cuenta con su email y una contraseña, y entra directo a tu empresa.</p>
+  <div class="row" style="gap:8px;margin-top:10px"><select class="t" id="invRol" style="flex:1"><option value="inspector">Como inspector</option><option value="admin">Como administrador</option></select><button class="btn primary" data-act="genInv">Generar código</button></div>
+  ${(P.inv||[]).filter(x=>x.activa).map(x=>{const txt=`Te invito a Libro DROPS de ${EMP.nombre||S.empresaNombre||"la empresa"}. Abrí este link y creá tu cuenta: ${linkInvitacion(x.codigo)} (código ${x.codigo})`;
+    return `<div class="panel" style="margin-top:10px"><div class="row between"><b style="font-family:var(--display);font-size:1.8rem;letter-spacing:.08em">${x.codigo}</b><span class="chip">${x.rol==="admin"?"Administrador":"Inspector"}</span></div>
+    <p class="small muted">Vence el ${fmtF(x.vence)}. Sirve para varias personas.</p>
+    <div class="row wrapflex" style="gap:8px;margin-top:6px"><a class="btn primary" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">Compartir por WhatsApp</a><button class="btn ghost" data-act="copiarInv" data-v="${x.codigo}">Copiar link</button><button class="link small" data-act="bajaInv" data-v="${x.codigo}">Desactivar</button></div></div>`}).join("")}
+  <h3 style="margin-top:16px">Personas en la empresa</h3>
+  ${P.cargando?`<p class="small muted">Cargando…</p>`:(P.miembros||[]).map(m=>`<div class="row between" style="border-top:1px solid var(--line);padding:8px 0"><span>${esc(m.email)}<br><span class="small muted">${m.rol==="admin"?"Administrador":"Inspector"}</span></span>${m.email!==(UI.miEmail||"")?`<button class="link small" data-act="quitarPersona" data-v="${esc(m.email)}">Quitar</button>`:`<span class="small muted">Vos</span>`}</div>`).join("")}`;
+}
+async function cargarPersonas(){UI.personas={cargando:true};render();
+  const [a,b,u]=await Promise.all([sb.from("invitaciones").select("*").eq("empresa_id",S.empresa).order("creada",{ascending:false}),sb.rpc("miembros_empresa",{emp:S.empresa}),sb.auth.getUser()]);
+  UI.miEmail=u&&u.data&&u.data.user?u.data.user.email:"";UI.personas={inv:a.data||[],miembros:b.data||[]};render()}
 
 function put(col,obj,delay){
   if(S.mode==="supa"){if(S.readOnly){toast("Sin conexión: no se puede guardar.");return}if(S.data[col])S.data[col][obj.id]=obj;supaGuardar(col,obj,delay);return}
@@ -1316,6 +1342,7 @@ function vSheet(eq){
     <dl class="fx"><dt>Masa</dt><dd>${esc(c.masa||"—")} kg</dd><dt>Altura</dt><dd>${esc(c.altura||"—")} m</dd><dt>Qué pasó</dt><dd>${esc(c.desc||"—")}</dd><dt>Causa</dt><dd>${esc(c.causa||"—")}</dd><dt>Lección aprendida</dt><dd>${esc(c.leccion||"—")}</dd></dl>
     ${c.foto?`<img class="refimg" src="${esc(fotoSrc(c.foto))}" alt="Foto de la caída">`:""}
     ${S.readOnly?"":`<div class="row wrapflex" style="margin-top:14px"><button class="btn danger" data-act="borrarCaida" data-v="${c.id}">Borrar registro</button></div>`}`}
+  if(s==="personas")return vPersonas();
   if(s==="empresa")return `<h2>Datos de la empresa</h2><p class="small muted">Se usan en los encabezados y en los PDF. Dejá vacío lo que no uses.</p>
     <label class="f" for="emN">Nombre de la empresa</label><input class="t" id="emN" value="${esc(EMP.nombre)}" autocomplete="off">
     <label class="f" for="emM">Nombre de la inspección DROPS</label><input class="t" id="emM" value="${esc(EMP.mensual)}" autocomplete="off">
@@ -1343,6 +1370,7 @@ function vSheet(eq){
     <button class="btn ghost block" style="margin-top:10px" data-act="qr" data-v="">Etiquetas QR de todo el equipo</button>
     <button class="btn ghost block" style="margin-top:8px" data-act="copia">Descargar copia de seguridad</button>
     <label class="btn ghost block" style="margin-top:8px;text-align:center;display:block;line-height:24px">Restaurar copia<input type="file" accept=".json,application/json" id="copiaIn" hidden></label>
+    ${S.mode==="supa"&&S.rol==="admin"&&!S.readOnly?`<button class="btn primary block" style="margin-top:8px" data-act="personas">Invitar personas</button>`:""}
     ${S.mode==="supa"?`<button class="btn ghost block" style="margin-top:8px" data-act="logout">Cerrar sesión</button>`:""}
     <button class="btn ghost block" style="margin-top:8px" data-act="sheet" data-v="empresa">Datos de la empresa${EMP.nombre?` · ${esc(EMP.nombre)}`:""}</button>
     <p class="small muted" style="margin-top:10px">Libro DROPS © 2026 Candela de la Vega. Todos los derechos reservados.</p>
@@ -1768,6 +1796,25 @@ document.addEventListener("click",async e=>{
       const {error}=await sb.auth.signInWithPassword({email:($("#lgE").value||"").trim(),password:$("#lgP").value});
       if(error){btn.disabled=false;btn.textContent="Ingresar";toast(/invalid/i.test(error.message)?"Email o contraseña incorrectos.":"No se pudo ingresar: "+error.message);return}
       await supaCargar();return}
+    case"modoLogin":$("#app").innerHTML=vLogin("",v);return;
+    case"alta":{const email=($("#lgE").value||"").trim(),pw=$("#lgP").value,cod=($("#lgC").value||"").trim().toUpperCase();
+      if(!email||pw.length<6||!cod){toast("Completá email, una contraseña de al menos 6 caracteres y el código.");return}
+      try{localStorage.setItem(INV_KEY,cod)}catch(x){}
+      t.disabled=true;t.textContent="Creando cuenta…";
+      const {data,error}=await sb.auth.signUp({email,password:pw});
+      if(error){t.disabled=false;t.textContent="Crear cuenta y entrar";toast(/registered|already/i.test(error.message)?"Ese email ya tiene cuenta: usá \"Ya tengo cuenta\".":/signups? not allowed|disabled/i.test(error.message)?"El registro está desactivado. Pedile al administrador que lo active.":"No se pudo crear la cuenta: "+error.message);return}
+      if(!data.session){$("#app").innerHTML=vLogin("Te mandamos un mail para confirmar la cuenta. Confirmala y después ingresá con \"Ya tengo cuenta\": el código queda guardado.","ingreso");return}
+      const r=await sb.rpc("unirse",{p_codigo:cod});
+      if(r.error){$("#app").innerHTML=vSinEmpresa(cod);toast("El código no es válido o venció. Pedí uno nuevo.");return}
+      try{localStorage.removeItem(INV_KEY)}catch(x){}history.replaceState(null,"",location.pathname);await supaCargar();return}
+    case"unirse":{const cod=($("#lgC").value||"").trim().toUpperCase();if(!cod)return;const r=await sb.rpc("unirse",{p_codigo:cod});
+      if(r.error){toast("El código no es válido o venció. Pedí uno nuevo.");return}try{localStorage.removeItem(INV_KEY)}catch(x){}history.replaceState(null,"",location.pathname);await supaCargar();return}
+    case"personas":UI.sheet="personas";cargarPersonas();return;
+    case"genInv":{const rol=$("#invRol").value;let ok=false,c;for(let k=0;k<3&&!ok;k++){c=nuevoCodigo();const {error}=await sb.from("invitaciones").insert({codigo:c,empresa_id:S.empresa,rol});ok=!error}
+      if(!ok){toast("No se pudo generar el código. Revisá la conexión.");return}cargarPersonas();return}
+    case"copiarInv":{try{await navigator.clipboard.writeText(linkInvitacion(v));toast("Link copiado.")}catch(x){prompt("Copiá el link:",linkInvitacion(v))}return}
+    case"bajaInv":{await sb.from("invitaciones").update({activa:false}).eq("codigo",v);cargarPersonas();return}
+    case"quitarPersona":{if(!confirm(`¿Quitar a ${v} de la empresa? Ya no va a ver los datos.`))return;const {error}=await sb.rpc("quitar_miembro",{emp:S.empresa,p_email:v});if(error){toast("No se pudo quitar.");return}cargarPersonas();return}
     case"logout":{if(!confirm("¿Cerrar sesión en este dispositivo?"))return;await sb.auth.signOut();try{localStorage.removeItem(CACHE_KEY)}catch(x){}location.reload();return}
     case"copia":exportarCopia();return;
     case"subirLocal":{let v=null;try{v=JSON.parse(localStorage.getItem(LKEY)||"null")}catch(x){}if(!v)return;let n=0;
