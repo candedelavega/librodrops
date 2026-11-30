@@ -513,6 +513,8 @@ async function supaCargar(){
     (data||[]).forEach(r=>{if(r.col==="config"&&r.id==="empresa")Object.assign(EMP,r.data);else if(S.data[r.col])S.data[r.col][r.id]=r.data});
     if(!EMP.nombre&&S.empresaNombre)EMP.nombre=S.empresaNombre;
     guardarCache();
+    // Datos que quedaron en este dispositivo de la versión anterior (sin usuario)
+    try{const v=JSON.parse(localStorage.getItem(LKEY)||"null");S.hayLocal=!!(v&&v.equipos&&Object.keys(v.equipos).length&&!localStorage.getItem("libroDrops.subido"))}catch(e){S.hayLocal=false}
     sb.channel("datos-"+S.empresa).on("postgres_changes",{event:"*",schema:"public",table:"datos",filter:`empresa_id=eq.${S.empresa}`},p=>{
       if(p.eventType==="DELETE"){const o=p.old||{};if(S.data[o.col])delete S.data[o.col][o.id]}
       else{const r=p.new;if(r.col==="config"&&r.id==="empresa")Object.assign(EMP,r.data);else if(S.data[r.col])S.data[r.col][r.id]=r.data}
@@ -789,7 +791,7 @@ function render(){
     ${equipos().length?`<select class="eq-select" id="eqSel" aria-label="Equipo">${equipos().length>1?`<option value="__todos" ${UI.todos?"selected":""}>Todos los equipos</option>`:""}${equipos().map(e=>`<option value="${e.id}" ${eq&&e.id===eq.id&&!UI.todos?"selected":""}>${esc(e.nombre)}</option>`).join("")}<option value="__nuevo">+ Nuevo equipo</option></select>`:""}
   </div></header>
   <main class="wrap">
-    ${S.mode==="supa"?`<div class="banner">${S.sinConexion?"Sin conexión: estás viendo la última copia descargada. Para cargar datos, conectate.":`Datos compartidos de ${esc(S.empresaNombre||EMP.nombre||"tu empresa")}.`}</div>`:S.mode==="local"?(window.claude?`<div class="banner">Vista previa: los datos se guardan solo en este navegador. En la versión publicada se comparten con el equipo.</div>`:`<div class="banner">Los datos se guardan en este dispositivo.</div>`):""}
+    ${S.mode==="supa"&&S.hayLocal&&!S.readOnly?`<div class="estado warn"><p><b>Hay datos guardados en este dispositivo</b> de antes de usar usuario. ¿Querés subirlos a la base de tu empresa?</p><p><button class="btn primary" data-act="subirLocal">Subir datos</button> <button class="link small" data-act="noSubirLocal">Ahora no</button></p></div>`:""}${S.mode==="supa"?`<div class="banner">${S.sinConexion?"Sin conexión: estás viendo la última copia descargada. Para cargar datos, conectate.":`Datos compartidos de ${esc(S.empresaNombre||EMP.nombre||"tu empresa")}.`}</div>`:S.mode==="local"?(window.claude?`<div class="banner">Vista previa: los datos se guardan solo en este navegador. En la versión publicada se comparten con el equipo.</div>`:`<div class="banner">Los datos se guardan en este dispositivo.</div>`):""}
     ${S.readOnly?`<div class="banner">Acceso de solo lectura: podés consultar el libro, pero los cambios no se guardan.</div>`:""}
     ${body}
   </main>
@@ -1768,6 +1770,10 @@ document.addEventListener("click",async e=>{
       await supaCargar();return}
     case"logout":{if(!confirm("¿Cerrar sesión en este dispositivo?"))return;await sb.auth.signOut();try{localStorage.removeItem(CACHE_KEY)}catch(x){}location.reload();return}
     case"copia":exportarCopia();return;
+    case"subirLocal":{let v=null;try{v=JSON.parse(localStorage.getItem(LKEY)||"null")}catch(x){}if(!v)return;let n=0;
+      COLS.forEach(c=>Object.values(v[c]||{}).forEach(o=>{if(!S.data[c][o.id]){put(c,o);n++}}));
+      try{localStorage.setItem("libroDrops.subido","1")}catch(x){}S.hayLocal=false;toast(`Se subieron ${n} registros a la base.`);break}
+    case"noSubirLocal":S.hayLocal=false;break;
     case"guardarEmpresa":{const g=id=>($(id).value||"").trim();EMP={frecDias:($("#emF").value==="otra"?parseInt(g("#emFd"),10):parseInt($("#emF").value,10))||30,nombre:g("#emN"),mensual:g("#emM")||"Inspección DROPS",codMensual:g("#emC1"),codChecklist:g("#emC2"),codPost:g("#emC3"),url:g("#emU"),inspectores:g("#emI").split("\n").map(l=>l.split(";")).map(([n,v])=>({n:(n||"").trim(),vence:(v||"").trim()})).filter(p=>p.n)};try{localStorage.setItem(EKEY,JSON.stringify(EMP))}catch(e){}if(S.mode==="supa")put("config",{id:"empresa",...EMP});UI.sheet=null;toast("Datos de la empresa guardados.");break}
     case"renombrar":{const n=($("#rnEq").value||"").trim();if(!n)return;eq.nombre=n;put("equipos",eq);UI.sheet=null;toast("Nombre guardado.");break}
     case"borrarEquipo":if(!confirm(`¿Borrar ${eq.nombre} con su libro, inspecciones y hallazgos? No se puede deshacer.`))return;
